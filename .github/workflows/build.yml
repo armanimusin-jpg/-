@@ -1,8 +1,7 @@
-name: Build Windows installer
-on:
-  push:
-    branches: [main]
-  workflow_dispatch:
+name: Build Windows Installer
+on: [push, workflow_dispatch]
+env:
+  CSC_IDENTITY_AUTO_DISCOVERY: "false"
 jobs:
   build:
     runs-on: windows-latest
@@ -11,8 +10,2523 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - run: npm install
-      - run: npm run dist
+
+      - name: Create project files
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path electron,src,src/components | Out-Null
+
+          @'
+          {
+            "name": "legal-tasks",
+            "version": "1.0.0",
+            "description": "Локальное приложение для руководителя юридического управления",
+            "author": "Legal Dept",
+            "main": "dist-electron/main.js",
+            "private": true,
+            "scripts": {
+              "dev": "npm run build:electron && concurrently -k \"vite\" \"tsc -p tsconfig.node.json --watch --preserveWatchOutput\" \"wait-on tcp:5173 && cross-env VITE_DEV_SERVER_URL=http://localhost:5173 electron .\"",
+              "build:electron": "tsc -p tsconfig.node.json",
+              "build": "npm run build:electron && vite build",
+              "dist": "npm run build && electron-builder",
+              "postinstall": "electron-builder install-app-deps"
+            },
+            "dependencies": {
+              "@dnd-kit/core": "^6.1.0",
+              "@dnd-kit/utilities": "^3.2.2",
+              "better-sqlite3": "^13.0.0",
+              "nodemailer": "^6.9.15",
+              "react": "^18.3.1",
+              "react-dom": "^18.3.1"
+            },
+            "devDependencies": {
+              "@types/better-sqlite3": "^7.6.11",
+              "@types/node": "^20.16.0",
+              "@types/nodemailer": "^6.4.16",
+              "@types/react": "^18.3.5",
+              "@types/react-dom": "^18.3.0",
+              "@vitejs/plugin-react": "^4.3.1",
+              "concurrently": "^8.2.2",
+              "cross-env": "^7.0.3",
+              "electron": "^32.0.1",
+              "electron-builder": "^25.0.5",
+              "typescript": "^5.5.4",
+              "vite": "^5.4.2",
+              "wait-on": "^7.2.0"
+            }
+          }
+          '@ | Set-Content -Path package.json -Encoding UTF8
+
+          @'
+          {
+            "compilerOptions": {
+              "target": "ES2020",
+              "useDefineForClassFields": true,
+              "lib": ["ES2020", "DOM", "DOM.Iterable"],
+              "module": "ESNext",
+              "skipLibCheck": true,
+              "moduleResolution": "bundler",
+              "allowImportingTsExtensions": true,
+              "resolveJsonModule": true,
+              "isolatedModules": true,
+              "noEmit": true,
+              "jsx": "react-jsx",
+              "strict": true,
+              "noUnusedLocals": false,
+              "noUnusedParameters": false,
+              "noFallthroughCasesInSwitch": true
+            },
+            "include": ["src"]
+          }
+          '@ | Set-Content -Path tsconfig.json -Encoding UTF8
+
+          @'
+          {
+            "compilerOptions": {
+              "target": "ES2020",
+              "module": "CommonJS",
+              "moduleResolution": "node",
+              "esModuleInterop": true,
+              "allowSyntheticDefaultImports": true,
+              "strict": true,
+              "skipLibCheck": true,
+              "outDir": "dist-electron",
+              "rootDir": "electron",
+              "resolveJsonModule": true,
+              "sourceMap": false,
+              "declaration": false
+            },
+            "include": ["electron/**/*.ts"]
+          }
+          '@ | Set-Content -Path tsconfig.node.json -Encoding UTF8
+
+          @'
+          import { defineConfig } from 'vite';
+          import react from '@vitejs/plugin-react';
+
+          export default defineConfig({
+            plugins: [react()],
+            base: './',
+            build: {
+              outDir: 'dist',
+              emptyOutDir: true,
+              target: 'chrome120',
+            },
+            server: {
+              port: 5173,
+              strictPort: true,
+            },
+          });
+          '@ | Set-Content -Path vite.config.ts -Encoding UTF8
+
+          @'
+          appId: com.legaldept.tasks
+          productName: Юридическое управление
+          directories:
+            output: release
+            buildResources: build
+          files:
+            - dist/**
+            - dist-electron/**
+            - package.json
+          extraMetadata:
+            main: dist-electron/main.js
+          win:
+            target:
+              - target: nsis
+                arch: [x64]
+            artifactName: legal-tasks-${version}-setup.${ext}
+          nsis:
+            oneClick: false
+            perMachine: false
+            allowToChangeInstallationDirectory: true
+            createDesktopShortcut: true
+            createStartMenuShortcut: true
+            shortcutName: Юридическое управление
+          '@ | Set-Content -Path electron-builder.yml -Encoding UTF8
+
+          @'
+          <!doctype html>
+          <html lang="ru">
+            <head>
+              <meta charset="UTF-8" />
+              <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+              <title>Юридическое управление</title>
+            </head>
+            <body>
+              <div id="root"></div>
+              <script type="module" src="/src/main.tsx"></script>
+            </body>
+          </html>
+          '@ | Set-Content -Path index.html -Encoding UTF8
+
+          @'
+          export type TaskStatus = 'new' | 'in_progress' | 'review' | 'done';
+          export type Priority = 'low' | 'normal' | 'urgent';
+
+          export const IPC = {
+            TASKS_LIST: 'tasks:list',
+            TASKS_GET: 'tasks:get',
+            TASKS_CREATE: 'tasks:create',
+            TASKS_UPDATE: 'tasks:update',
+            TASKS_DELETE: 'tasks:delete',
+            TASKS_UPDATE_STATUS: 'tasks:updateStatus',
+            TASKS_DEMO_GENERATE: 'tasks:demoGenerate',
+            TASKS_DEMO_CLEAR: 'tasks:demoClear',
+            TASKS_ADD_TEST: 'tasks:addTest',
+            EMPLOYEES_LIST: 'employees:list',
+            EMPLOYEES_CREATE: 'employees:create',
+            EMPLOYEES_UPDATE: 'employees:update',
+            EMPLOYEES_DELETE: 'employees:delete',
+            SETTINGS_GET: 'settings:get',
+            SETTINGS_SET: 'settings:set',
+            SETTINGS_SAVE_SMTP: 'settings:saveSmtp',
+            SETTINGS_TEST_SMTP: 'settings:testSmtp',
+            SETTINGS_SEND_TEST_EMAIL: 'settings:sendTestEmail',
+            SETTINGS_OPEN_DATA_FOLDER: 'settings:openDataFolder',
+            SETTINGS_EXPORT: 'settings:export',
+            SETTINGS_IMPORT: 'settings:import',
+            EMAIL_LOG_LIST: 'emailLog:list',
+            EVENT_REFRESH: 'event:refresh',
+            EVENT_TOAST: 'event:toast',
+          } as const;
+          '@ | Set-Content -Path electron/types.ts -Encoding UTF8
+
+          @'
+          import Database from 'better-sqlite3';
+          import path from 'path';
+          import fs from 'fs';
+          import { app, safeStorage } from 'electron';
+
+          let _db: Database.Database | null = null;
+
+          export function getDb(): Database.Database {
+            if (!_db) initDb();
+            return _db!;
+          }
+
+          export function getDbPath(): string {
+            return path.join(app.getPath('userData'), 'legal-tasks.db');
+          }
+
+          export function initDb(dbPath?: string): Database.Database {
+            const finalPath = dbPath || getDbPath();
+            fs.mkdirSync(path.dirname(finalPath), { recursive: true });
+            _db = new Database(finalPath);
+            _db.pragma('journal_mode = WAL');
+            _db.pragma('foreign_keys = ON');
+            _db.exec(`
+              CREATE TABLE IF NOT EXISTS employees (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                full_name TEXT NOT NULL,
+                position TEXT,
+                email TEXT,
+                is_active INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL
+              );
+              CREATE TABLE IF NOT EXISTS tasks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                description TEXT,
+                assignee_id INTEGER,
+                due_at TEXT NOT NULL,
+                priority TEXT NOT NULL DEFAULT 'normal',
+                status TEXT NOT NULL DEFAULT 'new',
+                reminder_before_minutes INTEGER,
+                comment TEXT,
+                is_demo INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY (assignee_id) REFERENCES employees(id) ON DELETE SET NULL
+              );
+              CREATE TABLE IF NOT EXISTS email_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                task_id INTEGER,
+                recipient TEXT,
+                reminder_type TEXT,
+                sent_at TEXT NOT NULL,
+                status TEXT NOT NULL,
+                error TEXT
+              );
+              CREATE TABLE IF NOT EXISTS settings (
+                key TEXT PRIMARY KEY,
+                value TEXT
+              );
+              CREATE INDEX IF NOT EXISTS idx_tasks_due ON tasks(due_at);
+              CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status);
+              CREATE INDEX IF NOT EXISTS idx_email_log_task ON email_log(task_id, reminder_type);
+            `);
+            return _db;
+          }
+
+          export function getSettings(): Record<string, string> {
+            const rows = getDb().prepare('SELECT key, value FROM settings').all() as { key: string; value: string }[];
+            const out: Record<string, string> = {};
+            for (const r of rows) out[r.key] = r.value;
+            return out;
+          }
+
+          export function setSetting(key: string, value: string): void {
+            getDb()
+              .prepare('INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+              .run(key, value);
+          }
+
+          export function saveSmtpPassword(password: string): { encrypted: boolean } {
+            const available = safeStorage.isEncryptionAvailable();
+            if (available) {
+              const enc = safeStorage.encryptString(password);
+              setSetting('smtp_password_enc', enc.toString('base64'));
+              setSetting('smtp_password_encrypted', '1');
+              return { encrypted: true };
+            }
+            setSetting('smtp_password_enc', Buffer.from(password, 'utf-8').toString('base64'));
+            setSetting('smtp_password_encrypted', '0');
+            return { encrypted: false };
+          }
+
+          export function getSmtpPassword(): string {
+            const s = getSettings();
+            const enc = s.smtp_password_enc;
+            if (!enc) return '';
+            if (s.smtp_password_encrypted === '1' && safeStorage.isEncryptionAvailable()) {
+              try {
+                return safeStorage.decryptString(Buffer.from(enc, 'base64'));
+              } catch {
+                return '';
+              }
+            }
+            try {
+              return Buffer.from(enc, 'base64').toString('utf-8');
+            } catch {
+              return '';
+            }
+          }
+
+          export function closeDb(): void {
+            if (_db) {
+              try { _db.close(); } catch {}
+              _db = null;
+            }
+          }
+          '@ | Set-Content -Path electron/db.ts -Encoding UTF8
+
+          @'
+          import nodemailer from 'nodemailer';
+          import { getSettings, getSmtpPassword } from './db';
+
+          export interface SmtpConfig {
+            host: string;
+            port: number;
+            secure: boolean;
+            user: string;
+            pass: string;
+            fromName: string;
+            fromEmail: string;
+          }
+
+          export function getSmtpConfig(): SmtpConfig {
+            const s = getSettings();
+            return {
+              host: s.smtp_host || '',
+              port: parseInt(s.smtp_port || '587', 10),
+              secure: s.smtp_secure === '1',
+              user: s.smtp_login || '',
+              pass: getSmtpPassword(),
+              fromName: s.smtp_from_name || '',
+              fromEmail: s.smtp_from_email || s.smtp_login || '',
+            };
+          }
+
+          export function isSmtpConfigured(): boolean {
+            const c = getSmtpConfig();
+            return !!(c.host && c.port && c.user && c.pass && c.fromEmail);
+          }
+
+          function buildTransport(c: SmtpConfig) {
+            return nodemailer.createTransport({
+              host: c.host,
+              port: c.port,
+              secure: c.secure,
+              auth: { user: c.user, pass: c.pass },
+              tls: { rejectUnauthorized: false },
+              connectionTimeout: 15000,
+              greetingTimeout: 10000,
+              socketTimeout: 20000,
+            });
+          }
+
+          export async function testSmtp(): Promise<{ ok: boolean; error?: string }> {
+            const c = getSmtpConfig();
+            if (!c.host || !c.user || !c.pass) return { ok: false, error: 'Заполните host, login и password' };
+            try {
+              const t = buildTransport(c);
+              await t.verify();
+              return { ok: true };
+            } catch (e: any) {
+              return { ok: false, error: String(e?.message || e) };
+            }
+          }
+
+          export async function sendEmail(to: string, subject: string, html: string): Promise<void> {
+            const c = getSmtpConfig();
+            const t = buildTransport(c);
+            const from = c.fromName ? `"${c.fromName}" <${c.fromEmail}>` : c.fromEmail;
+            await t.sendMail({ from, to, subject, html });
+          }
+          '@ | Set-Content -Path electron/smtp.ts -Encoding UTF8
+
+          @'
+          import { BrowserWindow, Notification } from 'electron';
+          import { getDb, getSettings } from './db';
+          import { isSmtpConfigured, sendEmail } from './smtp';
+
+          let timer: NodeJS.Timeout | null = null;
+
+          export function startScheduler(win: BrowserWindow) {
+            stopScheduler();
+            const run = () => {
+              checkReminders(win).catch((e) => console.error('[scheduler]', e));
+            };
+            run();
+            timer = setInterval(run, 30_000);
+          }
+
+          export function stopScheduler() {
+            if (timer) {
+              clearInterval(timer);
+              timer = null;
+            }
+          }
+
+          interface TaskRow {
+            id: number;
+            title: string;
+            description: string | null;
+            assignee_id: number | null;
+            due_at: string;
+            priority: string;
+            status: string;
+            reminder_before_minutes: number | null;
+            comment: string | null;
+            assignee_name: string | null;
+            assignee_email: string | null;
+            assignee_active: number | null;
+          }
+
+          export async function checkReminders(win: BrowserWindow): Promise<void> {
+            const d = getDb();
+            const rows = d
+              .prepare(
+                `SELECT t.*, e.full_name AS assignee_name, e.email AS assignee_email, e.is_active AS assignee_active
+                 FROM tasks t LEFT JOIN employees e ON e.id = t.assignee_id
+                 WHERE t.status != 'done'`
+              )
+              .all() as TaskRow[];
+
+            const now = Date.now();
+            for (const task of rows) {
+              const due = new Date(task.due_at).getTime();
+              if (isNaN(due)) continue;
+
+              const levels = getReminderLevels(task);
+
+              for (const level of levels) {
+                const threshold = due - level * 60_000;
+                if (now >= threshold && now < due) {
+                  await maybeSend(task, `remind_${level}`, 'remind', win);
+                }
+              }
+              if (now >= due) {
+                await maybeSend(task, 'overdue', 'overdue', win);
+              }
+            }
+          }
+
+          function getReminderLevels(task: TaskRow): number[] {
+            const s = getSettings();
+            let levels: number[] = [];
+            try {
+              if (s.reminder_levels) {
+                const parsed = JSON.parse(s.reminder_levels);
+                if (Array.isArray(parsed)) {
+                  levels = parsed.filter((n: any) => typeof n === 'number' && n > 0);
+                }
+              }
+            } catch {}
+            if (levels.length === 0) levels = [1440, 120, 30];
+            if (typeof task.reminder_before_minutes === 'number' && task.reminder_before_minutes > 0) {
+              if (!levels.includes(task.reminder_before_minutes)) levels.push(task.reminder_before_minutes);
+            }
+            return levels;
+          }
+
+          async function maybeSend(
+            task: TaskRow,
+            reminderType: string,
+            kind: 'remind' | 'overdue',
+            win: BrowserWindow
+          ): Promise<void> {
+            const d = getDb();
+            const exists = d
+              .prepare("SELECT id FROM email_log WHERE task_id = ? AND reminder_type = ? AND status IN ('sent','skipped')")
+              .get(task.id, reminderType);
+            if (exists) return;
+
+            const title = kind === 'overdue' ? `Просрочено: ${task.title}` : `Напоминание: ${task.title}`;
+            const body = `Срок: ${new Date(task.due_at).toLocaleString('ru-RU')}${
+              task.assignee_name ? ', исполнитель: ' + task.assignee_name : ''
+            }`;
+            try {
+              if (Notification.isSupported()) {
+                new Notification({ title, body }).show();
+              }
+            } catch {}
+            safeSend(win, 'event:toast', { type: kind === 'overdue' ? 'error' : 'warning', text: title });
+
+            const to = task.assignee_email;
+            const active = !!task.assignee_active;
+            if (!to || !active) {
+              recordLog(task.id, to || null, reminderType, 'skipped', 'Нет активного исполнителя с email');
+              safeSend(win, 'event:refresh');
+              return;
+            }
+            if (!isSmtpConfigured()) {
+              recordLog(task.id, to, reminderType, 'skipped', 'SMTP не настроен');
+              safeSend(win, 'event:refresh');
+              return;
+            }
+            try {
+              const subject = kind === 'overdue' ? `Просрочено: ${task.title}` : `Напоминание: ${task.title}`;
+              await sendEmail(to, subject, buildEmailHtml(task, kind));
+              recordLog(task.id, to, reminderType, 'sent', null);
+              safeSend(win, 'event:refresh');
+            } catch (e: any) {
+              recordLog(task.id, to, reminderType, 'error', String(e?.message || e));
+              safeSend(win, 'event:refresh');
+            }
+          }
+
+          function recordLog(
+            taskId: number,
+            recipient: string | null,
+            reminderType: string,
+            status: string,
+            error: string | null
+          ): void {
+            getDb()
+              .prepare(
+                'INSERT INTO email_log(task_id, recipient, reminder_type, sent_at, status, error) VALUES (?, ?, ?, ?, ?, ?)'
+              )
+              .run(taskId, recipient, reminderType, new Date().toISOString(), status, error);
+          }
+
+          function safeSend(win: BrowserWindow, channel: string, payload?: any) {
+            try {
+              if (!win.isDestroyed()) win.webContents.send(channel, payload);
+            } catch {}
+          }
+
+          function buildEmailHtml(task: TaskRow, kind: 'remind' | 'overdue'): string {
+            const pr: Record<string, string> = { low: 'Низкий', normal: 'Обычный', urgent: 'Срочно' };
+            const esc = (s: string | null | undefined) =>
+              String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
+
+            return `
+            <div style="font-family: Arial, sans-serif; max-width: 620px; color: #222;">
+              <h2 style="color:${kind === 'overdue' ? '#c0392b' : '#2c3e50'}; margin:0 0 12px;">
+                ${kind === 'overdue' ? 'Задача просрочена' : 'Напоминание о задаче'}
+              </h2>
+              <h3 style="margin:0 0 8px;">${esc(task.title)}</h3>
+              ${task.description ? `<p>${esc(task.description)}</p>` : ''}
+              <table style="border-collapse:collapse; margin:12px 0;">
+                <tr><td style="padding:4px 12px 4px 0; color:#666;">Исполнитель:</td><td>${esc(task.assignee_name || 'Не назначен')}</td></tr>
+                <tr><td style="padding:4px 12px 4px 0; color:#666;">Срок:</td><td>${new Date(task.due_at).toLocaleString('ru-RU')}</td></tr>
+                <tr><td style="padding:4px 12px 4px 0; color:#666;">Приоритет:</td><td>${pr[task.priority] || task.priority}</td></tr>
+              </table>
+              ${task.comment ? `<p><strong>Комментарий:</strong> ${esc(task.comment)}</p>` : ''}
+              <hr style="border:none;border-top:1px solid #eee;margin:16px 0;" />
+              <p style="color:#888; font-size:12px;">Откройте приложение «Юридическое управление» для просмотра задачи.</p>
+            </div>`;
+          }
+          '@ | Set-Content -Path electron/scheduler.ts -Encoding UTF8
+
+          @'
+          import { ipcMain, BrowserWindow, dialog, app, shell } from 'electron';
+          import path from 'path';
+          import fs from 'fs';
+          import { getDb, getSettings, setSetting, saveSmtpPassword } from './db';
+          import { IPC } from './types';
+          import { isSmtpConfigured, testSmtp, sendEmail } from './smtp';
+
+          export function registerIpcHandlers(win: BrowserWindow) {
+            const d = () => getDb();
+
+            ipcMain.handle(IPC.TASKS_LIST, () => {
+              return d()
+                .prepare(
+                  `SELECT t.*, e.full_name AS assignee_name, e.email AS assignee_email
+                   FROM tasks t LEFT JOIN employees e ON e.id = t.assignee_id
+                   ORDER BY t.due_at ASC`
+                )
+                .all();
+            });
+
+            ipcMain.handle(IPC.TASKS_GET, (_e, id: number) => {
+              return d()
+                .prepare(
+                  `SELECT t.*, e.full_name AS assignee_name, e.email AS assignee_email
+                   FROM tasks t LEFT JOIN employees e ON e.id = t.assignee_id WHERE t.id = ?`
+                )
+                .get(id);
+            });
+
+            ipcMain.handle(IPC.TASKS_CREATE, (_e, data: any) => {
+              validateTask(data);
+              const now = new Date().toISOString();
+              const info = d()
+                .prepare(
+                  `INSERT INTO tasks (title, description, assignee_id, due_at, priority, status,
+                    reminder_before_minutes, comment, is_demo, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`
+                )
+                .run(
+                  data.title.trim(),
+                  data.description || null,
+                  data.assignee_id || null,
+                  data.due_at,
+                  data.priority || 'normal',
+                  data.status || 'new',
+                  data.reminder_before_minutes ?? null,
+                  data.comment || null,
+                  now,
+                  now
+                );
+              win.webContents.send(IPC.EVENT_REFRESH);
+              return { id: Number(info.lastInsertRowid) };
+            });
+
+            ipcMain.handle(IPC.TASKS_UPDATE, (_e, id: number, data: any) => {
+              validateTask(data);
+              const now = new Date().toISOString();
+              d()
+                .prepare(
+                  `UPDATE tasks SET title=?, description=?, assignee_id=?, due_at=?, priority=?, status=?,
+                     reminder_before_minutes=?, comment=?, updated_at=? WHERE id=?`
+                )
+                .run(
+                  data.title.trim(),
+                  data.description || null,
+                  data.assignee_id || null,
+                  data.due_at,
+                  data.priority || 'normal',
+                  data.status || 'new',
+                  data.reminder_before_minutes ?? null,
+                  data.comment || null,
+                  now,
+                  id
+                );
+              win.webContents.send(IPC.EVENT_REFRESH);
+              return { ok: true };
+            });
+
+            ipcMain.handle(IPC.TASKS_DELETE, (_e, id: number) => {
+              d().prepare('DELETE FROM tasks WHERE id=?').run(id);
+              win.webContents.send(IPC.EVENT_REFRESH);
+              return { ok: true };
+            });
+
+            ipcMain.handle(IPC.TASKS_UPDATE_STATUS, (_e, id: number, status: string) => {
+              if (!['new', 'in_progress', 'review', 'done'].includes(status)) throw new Error('Некорректный статус');
+              const now = new Date().toISOString();
+              d().prepare('UPDATE tasks SET status=?, updated_at=? WHERE id=?').run(status, now, id);
+              win.webContents.send(IPC.EVENT_REFRESH);
+              return { ok: true };
+            });
+
+            ipcMain.handle(IPC.TASKS_DEMO_GENERATE, () => generateDemoTasks(win));
+
+            ipcMain.handle(IPC.TASKS_DEMO_CLEAR, () => {
+              const info = d().prepare('DELETE FROM tasks WHERE is_demo=1').run();
+              win.webContents.send(IPC.EVENT_REFRESH);
+              return { ok: true, count: info.changes };
+            });
+
+            ipcMain.handle(IPC.TASKS_ADD_TEST, () => {
+              const now = new Date();
+              const emps = d().prepare('SELECT * FROM employees WHERE is_active=1').all() as any[];
+              const emp = emps[0];
+              const due = new Date(now.getTime() + 2 * 3600_000);
+              const info = d()
+                .prepare(
+                  `INSERT INTO tasks (title, description, assignee_id, due_at, priority, status,
+                    reminder_before_minutes, comment, is_demo, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`
+                )
+                .run(
+                  'Тестовая задача',
+                  'Создана для проверки напоминаний (срок через 2 часа)',
+                  emp?.id || null,
+                  due.toISOString(),
+                  'normal',
+                  'new',
+                  30,
+                  null,
+                  now.toISOString(),
+                  now.toISOString()
+                );
+              win.webContents.send(IPC.EVENT_REFRESH);
+              return { id: Number(info.lastInsertRowid) };
+            });
+
+            ipcMain.handle(IPC.EMPLOYEES_LIST, () => {
+              return d().prepare('SELECT * FROM employees ORDER BY full_name ASC').all();
+            });
+
+            ipcMain.handle(IPC.EMPLOYEES_CREATE, (_e, data: any) => {
+              if (!data.full_name?.trim()) throw new Error('ФИО обязательно');
+              if (data.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email)) throw new Error('Некорректный email');
+              const now = new Date().toISOString();
+              const info = d()
+                .prepare('INSERT INTO employees (full_name, position, email, is_active, created_at) VALUES (?, ?, ?, ?, ?)')
+                .run(data.full_name.trim(), data.position || null, data.email || null, data.is_active ? 1 : 0, now);
+              win.webContents.send(IPC.EVENT_REFRESH);
+              return { id: Number(info.lastInsertRowid) };
+            });
+
+            ipcMain.handle(IPC.EMPLOYEES_UPDATE, (_e, id: number, data: any) => {
+              if (!data.full_name?.trim()) throw new Error('ФИО обязательно');
+              d()
+                .prepare('UPDATE employees SET full_name=?, position=?, email=?, is_active=? WHERE id=?')
+                .run(data.full_name.trim(), data.position || null, data.email || null, data.is_active ? 1 : 0, id);
+              win.webContents.send(IPC.EVENT_REFRESH);
+              return { ok: true };
+            });
+
+            ipcMain.handle(IPC.EMPLOYEES_DELETE, (_e, id: number) => {
+              d().prepare('DELETE FROM employees WHERE id=?').run(id);
+              win.webContents.send(IPC.EVENT_REFRESH);
+              return { ok: true };
+            });
+
+            ipcMain.handle(IPC.SETTINGS_GET, () => {
+              const s = getSettings();
+              return {
+                smtpHost: s.smtp_host || '',
+                smtpPort: s.smtp_port || '587',
+                smtpSecure: s.smtp_secure === '1',
+                smtpLogin: s.smtp_login || '',
+                smtpFromName: s.smtp_from_name || '',
+                smtpFromEmail: s.smtp_from_email || '',
+                smtpPasswordSet: !!s.smtp_password_enc,
+                smtpPasswordEncrypted: s.smtp_password_encrypted === '1',
+                reminderLevels: s.reminder_levels || '[1440,120,30]',
+                dataPath: app.getPath('userData'),
+              };
+            });
+
+            ipcMain.handle(IPC.SETTINGS_SET, (_e, key: string, value: string) => {
+              if (typeof key !== 'string' || typeof value !== 'string') throw new Error('Неверные параметры');
+              setSetting(key, value);
+              return { ok: true };
+            });
+
+            ipcMain.handle(IPC.SETTINGS_SAVE_SMTP, (_e, data: any) => {
+              setSetting('smtp_host', data.host || '');
+              setSetting('smtp_port', String(data.port || 587));
+              setSetting('smtp_secure', data.secure ? '1' : '0');
+              setSetting('smtp_login', data.login || '');
+              setSetting('smtp_from_name', data.fromName || '');
+              setSetting('smtp_from_email', data.fromEmail || '');
+              let encrypted = true;
+              if (data.password) {
+                const r = saveSmtpPassword(String(data.password));
+                encrypted = r.encrypted;
+              }
+              return { ok: true, encrypted };
+            });
+
+            ipcMain.handle(IPC.SETTINGS_TEST_SMTP, async () => await testSmtp());
+
+            ipcMain.handle(IPC.SETTINGS_SEND_TEST_EMAIL, async (_e, to: string) => {
+              if (!isSmtpConfigured()) return { ok: false, error: 'SMTP не настроен' };
+              if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return { ok: false, error: 'Некорректный email' };
+              try {
+                await sendEmail(
+                  to,
+                  'Тестовое письмо — Юридическое управление',
+                  '<p>Это тестовое письмо. Если вы его видите — SMTP настроен корректно.</p>'
+                );
+                return { ok: true };
+              } catch (e: any) {
+                return { ok: false, error: String(e?.message || e) };
+              }
+            });
+
+            ipcMain.handle(IPC.SETTINGS_OPEN_DATA_FOLDER, () => {
+              shell.openPath(app.getPath('userData'));
+              return { ok: true };
+            });
+
+            ipcMain.handle(IPC.SETTINGS_EXPORT, async () => {
+              const res = await dialog.showSaveDialog(win, {
+                title: 'Экспорт данных в JSON',
+                defaultPath: path.join(
+                  app.getPath('documents'),
+                  `legal-tasks-export-${new Date().toISOString().slice(0, 10)}.json`
+                ),
+                filters: [{ name: 'JSON', extensions: ['json'] }],
+              });
+              if (res.canceled || !res.filePath) return { ok: false, canceled: true };
+              const data = {
+                exportedAt: new Date().toISOString(),
+                version: 1,
+                employees: d().prepare('SELECT * FROM employees').all(),
+                tasks: d().prepare('SELECT * FROM tasks').all(),
+              };
+              fs.writeFileSync(res.filePath, JSON.stringify(data, null, 2), 'utf-8');
+              return { ok: true, path: res.filePath, counts: { tasks: data.tasks.length, employees: data.employees.length } };
+            });
+
+            ipcMain.handle(IPC.SETTINGS_IMPORT, async () => {
+              const res = await dialog.showOpenDialog(win, {
+                title: 'Импорт из JSON',
+                filters: [{ name: 'JSON', extensions: ['json'] }],
+                properties: ['openFile'],
+              });
+              if (res.canceled || res.filePaths.length === 0) return { ok: false, canceled: true };
+              try {
+                const raw = fs.readFileSync(res.filePaths[0], 'utf-8');
+                const data = JSON.parse(raw);
+                const now = new Date().toISOString();
+                let importedEmp = 0;
+                let importedTasks = 0;
+                const tx = d().transaction(() => {
+                  if (Array.isArray(data.employees)) {
+                    const stmt = d().prepare(
+                      'INSERT INTO employees(full_name, position, email, is_active, created_at) VALUES (?, ?, ?, ?, ?)'
+                    );
+                    for (const e of data.employees) {
+                      if (e.full_name) {
+                        stmt.run(e.full_name, e.position || null, e.email || null, e.is_active ? 1 : 0, e.created_at || now);
+                        importedEmp++;
+                      }
+                    }
+                  }
+                  if (Array.isArray(data.tasks)) {
+                    const stmt = d().prepare(
+                      `INSERT INTO tasks(title, description, assignee_id, due_at, priority, status,
+                        reminder_before_minutes, comment, is_demo, created_at, updated_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`
+                    );
+                    for (const t of data.tasks) {
+                      if (!t.title || !t.due_at) continue;
+                      stmt.run(
+                        t.title,
+                        t.description || null,
+                        t.assignee_id || null,
+                        t.due_at,
+                        t.priority || 'normal',
+                        t.status || 'new',
+                        t.reminder_before_minutes ?? null,
+                        t.comment || null,
+                        t.created_at || now,
+                        t.updated_at || now
+                      );
+                      importedTasks++;
+                    }
+                  }
+                });
+                tx();
+                win.webContents.send(IPC.EVENT_REFRESH);
+                return { ok: true, imported: { employees: importedEmp, tasks: importedTasks } };
+              } catch (e: any) {
+                return { ok: false, error: String(e?.message || e) };
+              }
+            });
+
+            ipcMain.handle(IPC.EMAIL_LOG_LIST, () => {
+              return d()
+                .prepare(
+                  `SELECT el.*, t.title AS task_title FROM email_log el
+                   LEFT JOIN tasks t ON t.id = el.task_id
+                   ORDER BY el.sent_at DESC LIMIT 1000`
+                )
+                .all();
+            });
+          }
+
+          function validateTask(data: any) {
+            if (!data || typeof data !== 'object') throw new Error('Нет данных');
+            if (!data.title || !String(data.title).trim()) throw new Error('Название задачи обязательно');
+            if (!data.due_at) throw new Error('Срок выполнения обязателен');
+            if (isNaN(new Date(data.due_at).getTime())) throw new Error('Некорректный формат срока');
+            if (data.priority && !['low', 'normal', 'urgent'].includes(data.priority)) throw new Error('Некорректный приоритет');
+            if (data.status && !['new', 'in_progress', 'review', 'done'].includes(data.status)) throw new Error('Некорректный статус');
+          }
+
+          function generateDemoTasks(win: BrowserWindow) {
+            const d = getDb();
+            const now = new Date();
+            let emps = d.prepare('SELECT * FROM employees WHERE is_active=1').all() as any[];
+            if (emps.length === 0) {
+              const demoEmps = [
+                { full_name: 'Иванов Иван Иванович', position: 'Ведущий юрист', email: 'ivanov@example.com' },
+                { full_name: 'Петров Пётр Петрович', position: 'Старший юрист', email: 'petrov@example.com' },
+                { full_name: 'Сидорова Анна Сергеевна', position: 'Юрисконсульт', email: 'sidorova@example.com' },
+              ];
+              const es = d.prepare('INSERT INTO employees(full_name, position, email, is_active, created_at) VALUES (?, ?, ?, 1, ?)');
+              for (const e of demoEmps) es.run(e.full_name, e.position, e.email, now.toISOString());
+              emps = d.prepare('SELECT * FROM employees WHERE is_active=1').all() as any[];
+            }
+
+            const demoTasks = [
+              { title: 'Подготовить договор поставки', description: 'Согласовать условия с контрагентом', status: 'new', priority: 'normal', hours: 24 },
+              { title: 'Проверить исковое заявление', description: 'Проверить подсудность и реквизиты', status: 'in_progress', priority: 'urgent', hours: 2 },
+              { title: 'Консультация по трудовому спору', description: 'Подготовить правовую позицию', status: 'review', priority: 'normal', hours: 48 },
+              { title: 'Подготовить апелляционную жалобу', description: 'Обжаловать решение суда', status: 'new', priority: 'urgent', hours: -2 },
+              { title: 'Проверить устав ООО', description: 'Соответствие 312-ФЗ', status: 'done', priority: 'low', hours: 72 },
+              { title: 'Ответ на претензию', description: 'Подготовить ответ в установленный срок', status: 'in_progress', priority: 'normal', hours: 30 },
+              { title: 'Соглашение о расторжении', description: 'Проверить условия расторжения', status: 'new', priority: 'normal', hours: 96 },
+              { title: 'Правовое заключение по сделке', description: 'Анализ рисков и структуры сделки', status: 'review', priority: 'urgent', hours: -1 },
+            ];
+
+            const stmt = d.prepare(
+              `INSERT INTO tasks(title, description, assignee_id, due_at, priority, status,
+                reminder_before_minutes, comment, is_demo, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
+            );
+            const nowIso = now.toISOString();
+            for (let i = 0; i < demoTasks.length; i++) {
+              const t = demoTasks[i];
+              const due = new Date(now.getTime() + t.hours * 3600_000);
+              const emp = emps[i % emps.length];
+              stmt.run(t.title, t.description, emp?.id || null, due.toISOString(), t.priority, t.status, null, null, nowIso, nowIso);
+            }
+            win.webContents.send(IPC.EVENT_REFRESH);
+            return { ok: true, count: demoTasks.length };
+          }
+          '@ | Set-Content -Path electron/ipc.ts -Encoding UTF8
+
+          @'
+          import { app, BrowserWindow } from 'electron';
+          import path from 'path';
+          import { initDb, closeDb } from './db';
+          import { registerIpcHandlers } from './ipc';
+          import { startScheduler, stopScheduler } from './scheduler';
+
+          let mainWindow: BrowserWindow | null = null;
+
+          function createWindow() {
+            mainWindow = new BrowserWindow({
+              width: 1366,
+              height: 768,
+              minWidth: 1200,
+              minHeight: 700,
+              title: 'Юридическое управление',
+              backgroundColor: '#16161e',
+              show: false,
+              webPreferences: {
+                preload: path.join(__dirname, 'preload.js'),
+                contextIsolation: true,
+                nodeIntegration: false,
+                sandbox: false,
+                webSecurity: true,
+              },
+            });
+
+            mainWindow.once('ready-to-show', () => mainWindow?.show());
+
+            const devUrl = process.env.VITE_DEV_SERVER_URL;
+            if (devUrl) {
+              mainWindow.loadURL(devUrl);
+              mainWindow.webContents.openDevTools({ mode: 'detach' });
+            } else {
+              mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
+            }
+
+            mainWindow.on('closed', () => {
+              mainWindow = null;
+            });
+          }
+
+          app.whenReady().then(() => {
+            initDb();
+            createWindow();
+            if (mainWindow) {
+              registerIpcHandlers(mainWindow);
+              startScheduler(mainWindow);
+            }
+            app.on('activate', () => {
+              if (BrowserWindow.getAllWindows().length === 0) createWindow();
+            });
+          });
+
+          app.on('window-all-closed', () => {
+            stopScheduler();
+            closeDb();
+            if (process.platform !== 'darwin') app.quit();
+          });
+
+          app.on('before-quit', () => {
+            stopScheduler();
+            closeDb();
+          });
+
+          app.on('web-contents-created', (_e, contents) => {
+            contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+            contents.on('will-navigate', (e, url) => {
+              const devUrl = process.env.VITE_DEV_SERVER_URL;
+              if (devUrl && url.startsWith(devUrl)) return;
+              if (url.startsWith('file://')) return;
+              e.preventDefault();
+            });
+          });
+          '@ | Set-Content -Path electron/main.ts -Encoding UTF8
+
+          @'
+          import { contextBridge, ipcRenderer } from 'electron';
+
+          const IPC = {
+            TASKS_LIST: 'tasks:list',
+            TASKS_GET: 'tasks:get',
+            TASKS_CREATE: 'tasks:create',
+            TASKS_UPDATE: 'tasks:update',
+            TASKS_DELETE: 'tasks:delete',
+            TASKS_UPDATE_STATUS: 'tasks:updateStatus',
+            TASKS_DEMO_GENERATE: 'tasks:demoGenerate',
+            TASKS_DEMO_CLEAR: 'tasks:demoClear',
+            TASKS_ADD_TEST: 'tasks:addTest',
+            EMPLOYEES_LIST: 'employees:list',
+            EMPLOYEES_CREATE: 'employees:create',
+            EMPLOYEES_UPDATE: 'employees:update',
+            EMPLOYEES_DELETE: 'employees:delete',
+            SETTINGS_GET: 'settings:get',
+            SETTINGS_SET: 'settings:set',
+            SETTINGS_SAVE_SMTP: 'settings:saveSmtp',
+            SETTINGS_TEST_SMTP: 'settings:testSmtp',
+            SETTINGS_SEND_TEST_EMAIL: 'settings:sendTestEmail',
+            SETTINGS_OPEN_DATA_FOLDER: 'settings:openDataFolder',
+            SETTINGS_EXPORT: 'settings:export',
+            SETTINGS_IMPORT: 'settings:import',
+            EMAIL_LOG_LIST: 'emailLog:list',
+            EVENT_REFRESH: 'event:refresh',
+            EVENT_TOAST: 'event:toast',
+          } as const;
+
+          const api = {
+            tasksList: () => ipcRenderer.invoke(IPC.TASKS_LIST),
+            tasksGet: (id: number) => ipcRenderer.invoke(IPC.TASKS_GET, id),
+            tasksCreate: (data: any) => ipcRenderer.invoke(IPC.TASKS_CREATE, data),
+            tasksUpdate: (id: number, data: any) => ipcRenderer.invoke(IPC.TASKS_UPDATE, id, data),
+            tasksDelete: (id: number) => ipcRenderer.invoke(IPC.TASKS_DELETE, id),
+            tasksUpdateStatus: (id: number, status: string) => ipcRenderer.invoke(IPC.TASKS_UPDATE_STATUS, id, status),
+            tasksDemoGenerate: () => ipcRenderer.invoke(IPC.TASKS_DEMO_GENERATE),
+            tasksDemoClear: () => ipcRenderer.invoke(IPC.TASKS_DEMO_CLEAR),
+            tasksAddTest: () => ipcRenderer.invoke(IPC.TASKS_ADD_TEST),
+
+            employeesList: () => ipcRenderer.invoke(IPC.EMPLOYEES_LIST),
+            employeesCreate: (data: any) => ipcRenderer.invoke(IPC.EMPLOYEES_CREATE, data),
+            employeesUpdate: (id: number, data: any) => ipcRenderer.invoke(IPC.EMPLOYEES_UPDATE, id, data),
+            employeesDelete: (id: number) => ipcRenderer.invoke(IPC.EMPLOYEES_DELETE, id),
+
+            settingsGet: () => ipcRenderer.invoke(IPC.SETTINGS_GET),
+            settingsSet: (key: string, value: string) => ipcRenderer.invoke(IPC.SETTINGS_SET, key, value),
+            settingsSaveSmtp: (data: any) => ipcRenderer.invoke(IPC.SETTINGS_SAVE_SMTP, data),
+            settingsTestSmtp: () => ipcRenderer.invoke(IPC.SETTINGS_TEST_SMTP),
+            settingsSendTestEmail: (to: string) => ipcRenderer.invoke(IPC.SETTINGS_SEND_TEST_EMAIL, to),
+            settingsOpenDataFolder: () => ipcRenderer.invoke(IPC.SETTINGS_OPEN_DATA_FOLDER),
+            settingsExport: () => ipcRenderer.invoke(IPC.SETTINGS_EXPORT),
+            settingsImport: () => ipcRenderer.invoke(IPC.SETTINGS_IMPORT),
+
+            emailLogList: () => ipcRenderer.invoke(IPC.EMAIL_LOG_LIST),
+
+            onRefresh: (cb: () => void) => {
+              const h = () => cb();
+              ipcRenderer.on(IPC.EVENT_REFRESH, h);
+              return () => ipcRenderer.removeListener(IPC.EVENT_REFRESH, h);
+            },
+            onToast: (cb: (msg: any) => void) => {
+              const h = (_e: any, msg: any) => cb(msg);
+              ipcRenderer.on(IPC.EVENT_TOAST, h);
+              return () => ipcRenderer.removeListener(IPC.EVENT_TOAST, h);
+            },
+          };
+
+          contextBridge.exposeInMainWorld('api', api);
+          '@ | Set-Content -Path electron/preload.ts -Encoding UTF8
+
+          @'
+          import React from 'react';
+          import ReactDOM from 'react-dom/client';
+          import App from './App';
+          import './styles.css';
+
+          ReactDOM.createRoot(document.getElementById('root')!).render(
+            <React.StrictMode>
+              <App />
+            </React.StrictMode>
+          );
+          '@ | Set-Content -Path src/main.tsx -Encoding UTF8
+
+          @'
+          export const api: any = (window as any).api;
+          '@ | Set-Content -Path src/api.ts -Encoding UTF8
+
+          @'
+          export type TaskStatus = 'new' | 'in_progress' | 'review' | 'done';
+          export type Priority = 'low' | 'normal' | 'urgent';
+
+          export const STATUSES: { key: TaskStatus; label: string }[] = [
+            { key: 'new', label: 'Новые' },
+            { key: 'in_progress', label: 'В работе' },
+            { key: 'review', label: 'На проверке' },
+            { key: 'done', label: 'Выполнено' },
+          ];
+
+          export const PRIORITIES: { key: Priority; label: string }[] = [
+            { key: 'low', label: 'Низкий' },
+            { key: 'normal', label: 'Обычный' },
+            { key: 'urgent', label: 'Срочно' },
+          ];
+
+          export function priorityLabel(p: string): string {
+            return PRIORITIES.find((x) => x.key === p)?.label || p;
+          }
+          '@ | Set-Content -Path src/types.ts -Encoding UTF8
+
+          @'
+          import React, { useEffect, useState, useCallback } from 'react';
+          import { api } from './api';
+          import TopBar, { TabKey } from './components/TopBar';
+          import Board from './components/Board';
+          import Calendar from './components/Calendar';
+          import Employees from './components/Employees';
+          import Settings from './components/Settings';
+          import EmailLog from './components/EmailLog';
+          import TaskModal from './components/TaskModal';
+          import Toast, { ToastMsg } from './components/Toast';
+
+          export default function App() {
+            const [tab, setTab] = useState<TabKey>('board');
+            const [tasks, setTasks] = useState<any[]>([]);
+            const [employees, setEmployees] = useState<any[]>([]);
+            const [toast, setToast] = useState<ToastMsg | null>(null);
+            const [modal, setModal] = useState<{ open: boolean; task: any | null; defaultStatus?: string }>({
+              open: false,
+              task: null,
+            });
+
+            const showToast = useCallback((msg: ToastMsg) => {
+              setToast(msg);
+              setTimeout(() => setToast((t) => (t === msg ? null : t)), 5000);
+            }, []);
+
+            const reload = useCallback(async () => {
+              try {
+                const [t, e] = await Promise.all([api.tasksList(), api.employeesList()]);
+                setTasks(t);
+                setEmployees(e);
+              } catch (err: any) {
+                showToast({ type: 'error', text: 'Ошибка загрузки: ' + String(err?.message || err) });
+              }
+            }, [showToast]);
+
+            useEffect(() => {
+              reload();
+              const offRefresh = api.onRefresh(() => reload());
+              const offToast = api.onToast((m: any) => showToast(m));
+              return () => {
+                offRefresh?.();
+                offToast?.();
+              };
+            }, [reload, showToast]);
+
+            const openCreate = (defaultStatus?: string) => setModal({ open: true, task: null, defaultStatus });
+            const openEdit = (task: any) => setModal({ open: true, task });
+
+            const handleSave = async (data: any) => {
+              try {
+                if (modal.task) {
+                  await api.tasksUpdate(modal.task.id, data);
+                  showToast({ type: 'success', text: 'Задача обновлена' });
+                } else {
+                  await api.tasksCreate(data);
+                  showToast({ type: 'success', text: 'Задача создана' });
+                }
+                setModal({ open: false, task: null });
+                reload();
+              } catch (err: any) {
+                showToast({ type: 'error', text: String(err?.message || err) });
+              }
+            };
+
+            const handleDelete = async (id: number) => {
+              if (!window.confirm('Удалить задачу? Действие необратимо.')) return;
+              try {
+                await api.tasksDelete(id);
+                showToast({ type: 'success', text: 'Задача удалена' });
+                setModal({ open: false, task: null });
+                reload();
+              } catch (err: any) {
+                showToast({ type: 'error', text: String(err?.message || err) });
+              }
+            };
+
+            return (
+              <div className="app">
+                <TopBar tab={tab} onTab={setTab} onAdd={() => openCreate()} />
+                <main className="main">
+                  {tab === 'board' && (
+                    <Board
+                      tasks={tasks}
+                      onTaskClick={openEdit}
+                      onAdd={openCreate}
+                      onStatusChange={async (id: number, status: string) => {
+                        await api.tasksUpdateStatus(id, status);
+                        reload();
+                      }}
+                      onToast={showToast}
+                    />
+                  )}
+                  {tab === 'calendar' && <Calendar tasks={tasks} onTaskClick={openEdit} />}
+                  {tab === 'employees' && (
+                    <Employees employees={employees} onReload={reload} onToast={showToast} />
+                  )}
+                  {tab === 'settings' && <Settings onToast={showToast} onReload={reload} />}
+                  {tab === 'emailLog' && <EmailLog />}
+                </main>
+
+                {modal.open && (
+                  <TaskModal
+                    task={modal.task}
+                    defaultStatus={modal.defaultStatus}
+                    employees={employees.filter((e) => e.is_active)}
+                    onClose={() => setModal({ open: false, task: null })}
+                    onSave={handleSave}
+                    onDelete={modal.task ? () => handleDelete(modal.task.id) : undefined}
+                  />
+                )}
+
+                {toast && <Toast msg={toast} onClose={() => setToast(null)} />}
+              </div>
+            );
+          }
+          '@ | Set-Content -Path src/App.tsx -Encoding UTF8
+
+          @'
+          export type TabKey = 'board' | 'calendar' | 'employees' | 'settings' | 'emailLog';
+
+          const TABS: { key: TabKey; label: string }[] = [
+            { key: 'board', label: 'Доска' },
+            { key: 'calendar', label: 'Календарь' },
+            { key: 'employees', label: 'Сотрудники' },
+            { key: 'settings', label: 'Настройки' },
+            { key: 'emailLog', label: 'Журнал писем' },
+          ];
+
+          export default function TopBar({
+            tab,
+            onTab,
+            onAdd,
+          }: {
+            tab: TabKey;
+            onTab: (t: TabKey) => void;
+            onAdd: () => void;
+          }) {
+            return (
+              <header className="topbar">
+                <div className="brand">Юридическое управление</div>
+                <nav className="tabs">
+                  {TABS.map((t) => (
+                    <button
+                      key={t.key}
+                      className={`tab ${tab === t.key ? 'active' : ''}`}
+                      onClick={() => onTab(t.key)}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </nav>
+                <div className="topbar-actions">
+                  <button className="btn primary" onClick={onAdd}>
+                    + Задача
+                  </button>
+                </div>
+              </header>
+            );
+          }
+          '@ | Set-Content -Path src/components/TopBar.tsx -Encoding UTF8
+
+          @'
+          import React, { useRef, useState, useMemo } from 'react';
+          import {
+            DndContext,
+            DragEndEvent,
+            DragStartEvent,
+            PointerSensor,
+            useSensor,
+            useSensors,
+            useDraggable,
+            useDroppable,
+          } from '@dnd-kit/core';
+          import { STATUSES, priorityLabel } from '../types';
+          import { api } from '../api';
+
+          interface Props {
+            tasks: any[];
+            onTaskClick: (t: any) => void;
+            onAdd: (status?: string) => void;
+            onStatusChange: (id: number, status: string) => Promise<void> | void;
+            onToast: (m: { type: string; text: string }) => void;
+          }
+
+          export default function Board({ tasks, onTaskClick, onAdd, onStatusChange, onToast }: Props) {
+            const [search, setSearch] = useState('');
+            const [assigneeFilter, setAssigneeFilter] = useState<string>('');
+            const [priorityFilter, setPriorityFilter] = useState<string>('');
+            const [onlyOverdue, setOnlyOverdue] = useState(false);
+            const dragRef = useRef(false);
+
+            const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+
+            const assignees = useMemo(() => {
+              const m = new Map<number, string>();
+              for (const t of tasks) if (t.assignee_id) m.set(t.assignee_id, t.assignee_name || '—');
+              return Array.from(m.entries());
+            }, [tasks]);
+
+            const filtered = useMemo(() => {
+              const q = search.trim().toLowerCase();
+              return tasks.filter((t) => {
+                if (q && !((t.title || '').toLowerCase().includes(q) || (t.description || '').toLowerCase().includes(q)))
+                  return false;
+                if (assigneeFilter && String(t.assignee_id || '') !== assigneeFilter) return false;
+                if (priorityFilter && t.priority !== priorityFilter) return false;
+                if (onlyOverdue) {
+                  const overdue = new Date(t.due_at).getTime() < Date.now() && t.status !== 'done';
+                  if (!overdue) return false;
+                }
+                return true;
+              });
+            }, [tasks, search, assigneeFilter, priorityFilter, onlyOverdue]);
+
+            const byStatus = useMemo(() => {
+              const map: Record<string, any[]> = { new: [], in_progress: [], review: [], done: [] };
+              for (const t of filtered) map[t.status]?.push(t);
+              return map;
+            }, [filtered]);
+
+            const handleDragStart = (_e: DragStartEvent) => {
+              dragRef.current = true;
+            };
+
+            const handleDragEnd = async (e: DragEndEvent) => {
+              dragRef.current = false;
+              const { active, over } = e;
+              if (!over) return;
+              const taskId = Number(active.id);
+              const newStatus = String(over.id);
+              const task = tasks.find((t) => t.id === taskId);
+              if (!task || task.status === newStatus) return;
+              try {
+                await onStatusChange(taskId, newStatus);
+              } catch (err: any) {
+                onToast({ type: 'error', text: String(err?.message || err) });
+              }
+            };
+
+            return (
+              <div className="board-page">
+                <div className="board-toolbar">
+                  <input
+                    className="input"
+                    placeholder="Поиск по названию и описанию…"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
+                  <select className="input select" value={assigneeFilter} onChange={(e) => setAssigneeFilter(e.target.value)}>
+                    <option value="">Все исполнители</option>
+                    {assignees.map(([id, name]) => (
+                      <option key={id} value={String(id)}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                  <select className="input select" value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value)}>
+                    <option value="">Все приоритеты</option>
+                    <option value="low">Низкий</option>
+                    <option value="normal">Обычный</option>
+                    <option value="urgent">Срочно</option>
+                  </select>
+                  <label className="checkbox">
+                    <input type="checkbox" checked={onlyOverdue} onChange={(e) => setOnlyOverdue(e.target.checked)} />
+                    Только просроченные
+                  </label>
+                  <div className="spacer" />
+                  <button className="btn" onClick={() => api.tasksDemoGenerate().then(() => onToast({ type: 'success', text: 'Демо-задачи созданы' }))}>
+                    Сгенерировать демо-задачи
+                  </button>
+                  <button
+                    className="btn"
+                    onClick={async () => {
+                      if (!window.confirm('Удалить все демо-задачи?')) return;
+                      const r = await api.tasksDemoClear();
+                      onToast({ type: 'success', text: `Удалено демо-задач: ${r.count}` });
+                    }}
+                  >
+                    Очистить демо
+                  </button>
+                  <button className="btn" onClick={() => api.tasksAddTest().then(() => onToast({ type: 'success', text: 'Тестовая задача создана' }))}>
+                    + Тестовая задача
+                  </button>
+                </div>
+
+                <DndContext sensors={sensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
+                  <div className="board">
+                    {STATUSES.map((s) => (
+                      <Column
+                        key={s.key}
+                        status={s.key}
+                        label={s.label}
+                        tasks={byStatus[s.key] || []}
+                        onTaskClick={onTaskClick}
+                        onAdd={onAdd}
+                        dragRef={dragRef}
+                      />
+                    ))}
+                  </div>
+                </DndContext>
+              </div>
+            );
+          }
+
+          function Column({
+            status,
+            label,
+            tasks,
+            onTaskClick,
+            onAdd,
+            dragRef,
+          }: {
+            status: string;
+            label: string;
+            tasks: any[];
+            onTaskClick: (t: any) => void;
+            onAdd: (s: string) => void;
+            dragRef: React.MutableRefObject<boolean>;
+          }) {
+            const { setNodeRef, isOver } = useDroppable({ id: status });
+            return (
+              <div ref={setNodeRef} className={`column ${isOver ? 'over' : ''}`}>
+                <div className="column-header">
+                  <span>{label}</span>
+                  <span className="count">{tasks.length}</span>
+                </div>
+                <div className="column-body">
+                  {tasks.length === 0 && <div className="empty">Перетащите задачу сюда или создайте новую</div>}
+                  {tasks.map((t) => (
+                    <TaskCard key={t.id} task={t} onClick={() => onTaskClick(t)} dragRef={dragRef} />
+                  ))}
+                </div>
+                <button className="add-btn" onClick={() => onAdd(status)}>
+                  + Задача
+                </button>
+              </div>
+            );
+          }
+
+          function TaskCard({
+            task,
+            onClick,
+            dragRef,
+          }: {
+            task: any;
+            onClick: () => void;
+            dragRef: React.MutableRefObject<boolean>;
+          }) {
+            const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: task.id });
+            const downPos = useRef({ x: 0, y: 0 });
+
+            const style = transform
+              ? { transform: `translate3d(${transform.x}px, ${transform.y}px, 0)`, zIndex: isDragging ? 1000 : undefined }
+              : {};
+
+            const overdue = new Date(task.due_at).getTime() < Date.now() && task.status !== 'done';
+            const due = new Date(task.due_at);
+            const dueStr = due.toLocaleString('ru-RU', {
+              day: '2-digit',
+              month: '2-digit',
+              hour: '2-digit',
+              minute: '2-digit',
+            });
+
+            return (
+              <div
+                ref={setNodeRef}
+                style={style}
+                className={`card ${overdue ? 'overdue' : ''} ${isDragging ? 'dragging' : ''}`}
+                {...listeners}
+                {...attributes}
+                onPointerDown={(e) => {
+                  downPos.current = { x: e.clientX, y: e.clientY };
+                  listeners?.onPointerDown?.(e as any);
+                }}
+                onClick={(e) => {
+                  const dx = e.clientX - downPos.current.x;
+                  const dy = e.clientY - downPos.current.y;
+                  if (Math.abs(dx) < 5 && Math.abs(dy) < 5 && !dragRef.current) onClick();
+                }}
+              >
+                <div className="card-title">{task.title}</div>
+                <div className="card-meta">
+                  <span>👤 {task.assignee_name || 'Не назначен'}</span>
+                  <span>⏰ {dueStr}</span>
+                </div>
+                <div className="card-badges">
+                  <span className={`badge priority-${task.priority}`}>{priorityLabel(task.priority)}</span>
+                  {overdue && <span className="badge overdue-badge">Просрочено</span>}
+                  {task.reminder_before_minutes != null && (
+                    <span className="badge reminder-badge">🔔 {task.reminder_before_minutes} мин</span>
+                  )}
+                </div>
+              </div>
+            );
+          }
+          '@ | Set-Content -Path src/components/Board.tsx -Encoding UTF8
+
+          @'
+          import React, { useEffect, useState } from 'react';
+          import { STATUSES, PRIORITIES } from '../types';
+
+          interface Props {
+            task: any | null;
+            defaultStatus?: string;
+            employees: any[];
+            onClose: () => void;
+            onSave: (data: any) => void;
+            onDelete?: () => void;
+          }
+
+          function toLocalInput(iso: string | null | undefined): string {
+            if (!iso) return '';
+            const d = new Date(iso);
+            if (isNaN(d.getTime())) return '';
+            const pad = (n: number) => String(n).padStart(2, '0');
+            return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+          }
+
+          function fromLocalInput(v: string): string {
+            if (!v) return '';
+            return new Date(v).toISOString();
+          }
+
+          export default function TaskModal({ task, defaultStatus, employees, onClose, onSave, onDelete }: Props) {
+            const [title, setTitle] = useState(task?.title || '');
+            const [description, setDescription] = useState(task?.description || '');
+            const [assigneeId, setAssigneeId] = useState<string>(task?.assignee_id ? String(task.assignee_id) : '');
+            const [dueAt, setDueAt] = useState<string>(
+              toLocalInput(task?.due_at) ||
+                toLocalInput(new Date(Date.now() + 24 * 3600_000).toISOString())
+            );
+            const [priority, setPriority] = useState(task?.priority || 'normal');
+            const [status, setStatus] = useState(task?.status || defaultStatus || 'new');
+            const [reminder, setReminder] = useState<string>(
+              task?.reminder_before_minutes != null ? String(task.reminder_before_minutes) : ''
+            );
+            const [comment, setComment] = useState(task?.comment || '');
+            const [error, setError] = useState<string>('');
+
+            useEffect(() => {
+              const onKey = (e: KeyboardEvent) => {
+                if (e.key === 'Escape') onClose();
+              };
+              window.addEventListener('keydown', onKey);
+              return () => window.removeEventListener('keydown', onKey);
+            }, [onClose]);
+
+            const submit = () => {
+              if (!title.trim()) {
+                setError('Укажите название задачи');
+                return;
+              }
+              if (!dueAt) {
+                setError('Укажите срок выполнения');
+                return;
+              }
+              onSave({
+                title: title.trim(),
+                description: description.trim() || null,
+                assignee_id: assigneeId ? Number(assigneeId) : null,
+                due_at: fromLocalInput(dueAt),
+                priority,
+                status,
+                reminder_before_minutes: reminder === '' ? null : Number(reminder),
+                comment: comment.trim() || null,
+              });
+            };
+
+            return (
+              <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+                <div className="modal">
+                  <div className="modal-header">
+                    <h3>{task ? 'Редактировать задачу' : 'Новая задача'}</h3>
+                    <button className="icon-btn" onClick={onClose}>
+                      ✕
+                    </button>
+                  </div>
+                  <div className="modal-body">
+                    {error && <div className="form-error">{error}</div>}
+
+                    <label className="field">
+                      <span>Название *</span>
+                      <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
+                    </label>
+
+                    <label className="field">
+                      <span>Описание</span>
+                      <textarea className="input" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
+                    </label>
+
+                    <div className="row">
+                      <label className="field flex">
+                        <span>Исполнитель</span>
+                        <select className="input select" value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)}>
+                          <option value="">— Не назначен —</option>
+                          {employees.map((e) => (
+                            <option key={e.id} value={String(e.id)}>
+                              {e.full_name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="field flex">
+                        <span>Срок выполнения *</span>
+                        <input
+                          type="datetime-local"
+                          className="input"
+                          value={dueAt}
+                          onChange={(e) => setDueAt(e.target.value)}
+                        />
+                      </label>
+                    </div>
+
+                    <div className="row">
+                      <label className="field flex">
+                        <span>Приоритет</span>
+                        <select className="input select" value={priority} onChange={(e) => setPriority(e.target.value)}>
+                          {PRIORITIES.map((p) => (
+                            <option key={p.key} value={p.key}>
+                              {p.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="field flex">
+                        <span>Статус</span>
+                        <select className="input select" value={status} onChange={(e) => setStatus(e.target.value)}>
+                          {STATUSES.map((s) => (
+                            <option key={s.key} value={s.key}>
+                              {s.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+
+                    <label className="field">
+                      <span>Напоминание за (минут) — необязательно, добавится к уровням из настроек</span>
+                      <input
+                        className="input"
+                        type="number"
+                        min={0}
+                        placeholder="например 30"
+                        value={reminder}
+                        onChange={(e) => setReminder(e.target.value)}
+                      />
+                    </label>
+
+                    <label className="field">
+                      <span>Комментарий</span>
+                      <textarea className="input" rows={2} value={comment} onChange={(e) => setComment(e.target.value)} />
+                    </label>
+                  </div>
+                  <div className="modal-footer">
+                    {onDelete && (
+                      <button className="btn danger" onClick={onDelete}>
+                        Удалить
+                      </button>
+                    )}
+                    <div className="spacer" />
+                    <button className="btn" onClick={onClose}>
+                      Отмена
+                    </button>
+                    <button className="btn primary" onClick={submit}>
+                      {task ? 'Сохранить' : 'Создать'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          }
+          '@ | Set-Content -Path src/components/TaskModal.tsx -Encoding UTF8
+
+          @'
+          import React, { useMemo, useState } from 'react';
+          import { priorityLabel } from '../types';
+
+          const DAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+
+          function startOfWeek(d: Date): Date {
+            const r = new Date(d);
+            const day = (r.getDay() + 6) % 7;
+            r.setDate(r.getDate() - day);
+            r.setHours(0, 0, 0, 0);
+            return r;
+          }
+
+          function sameDay(a: Date, b: Date): boolean {
+            return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+          }
+
+          export default function Calendar({ tasks, onTaskClick }: { tasks: any[]; onTaskClick: (t: any) => void }) {
+            const [view, setView] = useState<'month' | 'week'>('month');
+            const [cursor, setCursor] = useState(new Date());
+
+            const tasksByDay = useMemo(() => {
+              const map: Record<string, any[]> = {};
+              for (const t of tasks) {
+                const d = new Date(t.due_at);
+                if (isNaN(d.getTime())) continue;
+                const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+                (map[key] ||= []).push(t);
+              }
+              for (const k in map) map[k].sort((a, b) => new Date(a.due_at).getTime() - new Date(b.due_at).getTime());
+              return map;
+            }, [tasks]);
+
+            const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+
+            const monthDays = useMemo(() => {
+              const first = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
+              const start = startOfWeek(first);
+              const arr: Date[] = [];
+              for (let i = 0; i < 42; i++) {
+                const d = new Date(start);
+                d.setDate(start.getDate() + i);
+                arr.push(d);
+              }
+              return arr;
+            }, [cursor]);
+
+            const weekDays = useMemo(() => {
+              const start = startOfWeek(cursor);
+              const arr: Date[] = [];
+              for (let i = 0; i < 7; i++) {
+                const d = new Date(start);
+                d.setDate(start.getDate() + i);
+                arr.push(d);
+              }
+              return arr;
+            }, [cursor]);
+
+            const shift = (delta: number) => {
+              const c = new Date(cursor);
+              if (view === 'month') c.setMonth(c.getMonth() + delta);
+              else c.setDate(c.getDate() + delta * 7);
+              setCursor(c);
+            };
+
+            const monthLabel = cursor.toLocaleString('ru-RU', { month: 'long', year: 'numeric' });
+            const weekStart = weekDays[0];
+            const weekEnd = weekDays[6];
+            const weekLabel = `${weekStart.toLocaleDateString('ru-RU', { day: '2-digit', month: 'short' })} — ${weekEnd.toLocaleDateString('ru-RU', { day: '2-digit', month: 'short', year: 'numeric' })}`;
+
+            const today = new Date();
+
+            return (
+              <div className="calendar-page">
+                <div className="calendar-toolbar">
+                  <button className="btn" onClick={() => shift(-1)}>
+                    ←
+                  </button>
+                  <div className="calendar-title">{view === 'month' ? monthLabel : weekLabel}</div>
+                  <button className="btn" onClick={() => shift(1)}>
+                    →
+                  </button>
+                  <button className="btn" onClick={() => setCursor(new Date())}>
+                    Сегодня
+                  </button>
+                  <div className="spacer" />
+                  <div className="segmented">
+                    <button className={view === 'month' ? 'active' : ''} onClick={() => setView('month')}>
+                      Месяц
+                    </button>
+                    <button className={view === 'week' ? 'active' : ''} onClick={() => setView('week')}>
+                      Неделя
+                    </button>
+                  </div>
+                </div>
+
+                {view === 'month' ? (
+                  <div className="month-grid">
+                    {DAYS.map((d) => (
+                      <div key={d} className="day-header">
+                        {d}
+                      </div>
+                    ))}
+                    {monthDays.map((d, i) => {
+                      const list = tasksByDay[dayKey(d)] || [];
+                      const isOther = d.getMonth() !== cursor.getMonth();
+                      const isToday = sameDay(d, today);
+                      return (
+                        <div key={i} className={`day-cell ${isOther ? 'other' : ''} ${isToday ? 'today' : ''}`}>
+                          <div className="day-num">{d.getDate()}</div>
+                          {list.slice(0, 3).map((t) => {
+                            const overdue = new Date(t.due_at).getTime() < Date.now() && t.status !== 'done';
+                            return (
+                              <div
+                                key={t.id}
+                                className={`cal-task priority-bg-${t.priority} ${overdue ? 'overdue' : ''}`}
+                                onClick={() => onTaskClick(t)}
+                                title={`${t.title} — ${priorityLabel(t.priority)}`}
+                              >
+                                {t.title}
+                              </div>
+                            );
+                          })}
+                          {list.length > 3 && <div className="more">+{list.length - 3}</div>}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="week-grid">
+                    {weekDays.map((d, i) => {
+                      const list = tasksByDay[dayKey(d)] || [];
+                      const isToday = sameDay(d, today);
+                      return (
+                        <div key={i} className={`week-col ${isToday ? 'today' : ''}`}>
+                          <div className="week-col-header">
+                            {DAYS[i]} {d.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })}
+                          </div>
+                          <div className="week-col-body">
+                            {list.length === 0 && <div className="empty small">Нет задач</div>}
+                            {list.map((t) => {
+                              const overdue = new Date(t.due_at).getTime() < Date.now() && t.status !== 'done';
+                              return (
+                                <div
+                                  key={t.id}
+                                  className={`cal-task priority-bg-${t.priority} ${overdue ? 'overdue' : ''}`}
+                                  onClick={() => onTaskClick(t)}
+                                >
+                                  <div>{t.title}</div>
+                                  <div className="cal-task-time">
+                                    {new Date(t.due_at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })} — {t.assignee_name || '—'}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          }
+          '@ | Set-Content -Path src/components/Calendar.tsx -Encoding UTF8
+
+          @'
+          import React, { useState } from 'react';
+          import { api } from '../api';
+
+          interface Props {
+            employees: any[];
+            onReload: () => void;
+            onToast: (m: { type: string; text: string }) => void;
+          }
+
+          export default function Employees({ employees, onReload, onToast }: Props) {
+            const [editing, setEditing] = useState<any | null>(null);
+            const [creating, setCreating] = useState(false);
+
+            return (
+              <div className="employees-page">
+                <div className="page-header">
+                  <h2>Сотрудники</h2>
+                  <button className="btn primary" onClick={() => setCreating(true)}>
+                    + Сотрудник
+                  </button>
+                </div>
+
+                {employees.length === 0 ? (
+                  <div className="empty big">Справочник пуст. Добавьте первого сотрудника.</div>
+                ) : (
+                  <table className="table">
+                    <thead>
+                      <tr>
+                        <th>ФИО</th>
+                        <th>Должность</th>
+                        <th>Email</th>
+                        <th>Статус</th>
+                        <th />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {employees.map((e) => (
+                        <tr key={e.id} className={e.is_active ? '' : 'inactive'}>
+                          <td>{e.full_name}</td>
+                          <td>{e.position || '—'}</td>
+                          <td>{e.email || '—'}</td>
+                          <td>
+                            {e.is_active ? <span className="pill green">Активен</span> : <span className="pill gray">Неактивен</span>}
+                          </td>
+                          <td className="actions">
+                            <button className="btn small" onClick={() => setEditing(e)}>
+                              Изменить
+                            </button>
+                            <button
+                              className="btn small danger"
+                              onClick={async () => {
+                                if (!window.confirm(`Удалить сотрудника «${e.full_name}»?`)) return;
+                                await api.employeesDelete(e.id);
+                                onToast({ type: 'success', text: 'Сотрудник удалён' });
+                                onReload();
+                              }}
+                            >
+                              Удалить
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+
+                {(creating || editing) && (
+                  <EmployeeModal
+                    employee={editing}
+                    onClose={() => {
+                      setEditing(null);
+                      setCreating(false);
+                    }}
+                    onSave={async (data: any) => {
+                      try {
+                        if (editing) {
+                          await api.employeesUpdate(editing.id, data);
+                          onToast({ type: 'success', text: 'Сотрудник обновлён' });
+                        } else {
+                          await api.employeesCreate(data);
+                          onToast({ type: 'success', text: 'Сотрудник добавлен' });
+                        }
+                        setEditing(null);
+                        setCreating(false);
+                        onReload();
+                      } catch (err: any) {
+                        onToast({ type: 'error', text: String(err?.message || err) });
+                      }
+                    }}
+                  />
+                )}
+              </div>
+            );
+          }
+
+          function EmployeeModal({
+            employee,
+            onClose,
+            onSave,
+          }: {
+            employee: any | null;
+            onClose: () => void;
+            onSave: (data: any) => void;
+          }) {
+            const [fullName, setFullName] = useState(employee?.full_name || '');
+            const [position, setPosition] = useState(employee?.position || '');
+            const [email, setEmail] = useState(employee?.email || '');
+            const [active, setActive] = useState(employee ? !!employee.is_active : true);
+
+            return (
+              <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+                <div className="modal small">
+                  <div className="modal-header">
+                    <h3>{employee ? 'Редактировать сотрудника' : 'Новый сотрудник'}</h3>
+                    <button className="icon-btn" onClick={onClose}>
+                      ✕
+                    </button>
+                  </div>
+                  <div className="modal-body">
+                    <label className="field">
+                      <span>ФИО *</span>
+                      <input className="input" value={fullName} onChange={(e) => setFullName(e.target.value)} autoFocus />
+                    </label>
+                    <label className="field">
+                      <span>Должность</span>
+                      <input className="input" value={position} onChange={(e) => setPosition(e.target.value)} />
+                    </label>
+                    <label className="field">
+                      <span>Email</span>
+                      <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+                    </label>
+                    <label className="checkbox">
+                      <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />
+                      Активен
+                    </label>
+                  </div>
+                  <div className="modal-footer">
+                    <div className="spacer" />
+                    <button className="btn" onClick={onClose}>
+                      Отмена
+                    </button>
+                    <button
+                      className="btn primary"
+                      onClick={() =>
+                        onSave({
+                          full_name: fullName,
+                          position: position || null,
+                          email: email || null,
+                          is_active: active,
+                        })
+                      }
+                    >
+                      Сохранить
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          }
+          '@ | Set-Content -Path src/components/Employees.tsx -Encoding UTF8
+
+          @'
+          import React, { useEffect, useState } from 'react';
+          import { api } from '../api';
+
+          interface Props {
+            onToast: (m: { type: string; text: string }) => void;
+            onReload: () => void;
+          }
+
+          export default function Settings({ onToast, onReload }: Props) {
+            const [s, setS] = useState<any>(null);
+            const [host, setHost] = useState('');
+            const [port, setPort] = useState('587');
+            const [secure, setSecure] = useState(false);
+            const [login, setLogin] = useState('');
+            const [password, setPassword] = useState('');
+            const [fromName, setFromName] = useState('');
+            const [fromEmail, setFromEmail] = useState('');
+            const [levels, setLevels] = useState('[1440,120,30]');
+            const [testEmail, setTestEmail] = useState('');
+            const [testing, setTesting] = useState(false);
+
+            const load = async () => {
+              const r = await api.settingsGet();
+              setS(r);
+              setHost(r.smtpHost);
+              setPort(r.smtpPort);
+              setSecure(r.smtpSecure);
+              setLogin(r.smtpLogin);
+              setFromName(r.smtpFromName);
+              setFromEmail(r.smtpFromEmail);
+              setLevels(r.reminderLevels);
+              setPassword('');
+            };
+
+            useEffect(() => {
+              load();
+            }, []);
+
+            if (!s) return <div className="settings-page">Загрузка…</div>;
+
+            const saveSmtp = async () => {
+              try {
+                const r = await api.settingsSaveSmtp({
+                  host,
+                  port: Number(port) || 587,
+                  secure,
+                  login,
+                  password: password || undefined,
+                  fromName,
+                  fromEmail,
+                });
+                if (password && !r.encrypted) {
+                  onToast({
+                    type: 'warning',
+                    text: 'SMTP-пароль сохранён без шифрования (safeStorage недоступен)',
+                  });
+                } else {
+                  onToast({ type: 'success', text: 'Настройки SMTP сохранены' });
+                }
+                setPassword('');
+                load();
+              } catch (e: any) {
+                onToast({ type: 'error', text: String(e?.message || e) });
+              }
+            };
+
+            const testConnection = async () => {
+              setTesting(true);
+              try {
+                const r = await api.settingsTestSmtp();
+                if (r.ok) onToast({ type: 'success', text: 'SMTP-соединение установлено' });
+                else onToast({ type: 'error', text: 'Ошибка SMTP: ' + r.error });
+              } catch (e: any) {
+                onToast({ type: 'error', text: String(e?.message || e) });
+              } finally {
+                setTesting(false);
+              }
+            };
+
+            const sendTest = async () => {
+              if (!testEmail) {
+                onToast({ type: 'error', text: 'Укажите email для теста' });
+                return;
+              }
+              const r = await api.settingsSendTestEmail(testEmail);
+              if (r.ok) onToast({ type: 'success', text: 'Тестовое письмо отправлено' });
+              else onToast({ type: 'error', text: 'Ошибка: ' + r.error });
+            };
+
+            const saveLevels = async () => {
+              try {
+                const arr = JSON.parse(levels);
+                if (!Array.isArray(arr) || !arr.every((n) => typeof n === 'number' && n > 0)) {
+                  throw new Error('Ожидается массив положительных чисел');
+                }
+                await api.settingsSet('reminder_levels', JSON.stringify(arr));
+                onToast({ type: 'success', text: 'Уровни напоминаний сохранены' });
+                load();
+              } catch (e: any) {
+                onToast({ type: 'error', text: 'Некорректный JSON: ' + String(e?.message || e) });
+              }
+            };
+
+            return (
+              <div className="settings-page">
+                <h2>Настройки</h2>
+
+                <section className="panel">
+                  <h3>SMTP</h3>
+                  {s.smtpPasswordSet && !s.smtpPasswordEncrypted && (
+                    <div className="warn">
+                      ⚠ Пароль SMTP сохранён без шифрования — safeStorage недоступен на этой машине.
+                    </div>
+                  )}
+                  <div className="row">
+                    <label className="field flex">
+                      <span>Host</span>
+                      <input className="input" value={host} onChange={(e) => setHost(e.target.value)} placeholder="smtp.example.com" />
+                    </label>
+                    <label className="field" style={{ width: 140 }}>
+                      <span>Port</span>
+                      <input className="input" value={port} onChange={(e) => setPort(e.target.value)} placeholder="587" />
+                    </label>
+                    <label className="checkbox" style={{ alignSelf: 'flex-end', marginBottom: 8 }}>
+                      <input type="checkbox" checked={secure} onChange={(e) => setSecure(e.target.checked)} />
+                      Secure (TLS 465)
+                    </label>
+                  </div>
+                  <div className="row">
+                    <label className="field flex">
+                      <span>Login</span>
+                      <input className="input" value={login} onChange={(e) => setLogin(e.target.value)} />
+                    </label>
+                    <label className="field flex">
+                      <span>Password {s.smtpPasswordSet ? '(сохранён — оставьте пустым)' : ''}</span>
+                      <input
+                        className="input"
+                        type="password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder={s.smtpPasswordSet ? '••••••••' : ''}
+                      />
+                    </label>
+                  </div>
+                  <div className="row">
+                    <label className="field flex">
+                      <span>From name</span>
+                      <input className="input" value={fromName} onChange={(e) => setFromName(e.target.value)} />
+                    </label>
+                    <label className="field flex">
+                      <span>From email</span>
+                      <input className="input" value={fromEmail} onChange={(e) => setFromEmail(e.target.value)} />
+                    </label>
+                  </div>
+                  <div className="row">
+                    <button className="btn primary" onClick={saveSmtp}>
+                      Сохранить SMTP
+                    </button>
+                    <button className="btn" onClick={testConnection} disabled={testing}>
+                      {testing ? 'Проверка…' : 'Проверить подключение'}
+                    </button>
+                  </div>
+                  <div className="row" style={{ marginTop: 12 }}>
+                    <label className="field flex">
+                      <span>Email для тестового письма</span>
+                      <input className="input" value={testEmail} onChange={(e) => setTestEmail(e.target.value)} />
+                    </label>
+                    <button className="btn" onClick={sendTest} style={{ alignSelf: 'flex-end' }}>
+                      Отправить тестовое письмо
+                    </button>
+                  </div>
+                </section>
+
+                <section className="panel">
+                  <h3>Правила напоминаний по умолчанию</h3>
+                  <p className="hint">
+                    JSON-массив значений в минутах до срока. Например [1440,120,30] = за 24 часа, за 2 часа, за 30 минут.
+                    Для каждой задачи добавляется её собственное reminder_before_minutes, если задано.
+                  </p>
+                  <div className="row">
+                    <input className="input" value={levels} onChange={(e) => setLevels(e.target.value)} style={{ maxWidth: 320 }} />
+                    <button className="btn primary" onClick={saveLevels}>
+                      Сохранить уровни
+                    </button>
+                  </div>
+                </section>
+
+                <section className="panel">
+                  <h3>Данные</h3>
+                  <div className="kv">
+                    <span>Папка БД:</span>
+                    <code>{s.dataPath}</code>
+                  </div>
+                  <div className="row">
+                    <button className="btn" onClick={() => api.settingsOpenDataFolder()}>
+                      Открыть папку с данными
+                    </button>
+                    <button
+                      className="btn"
+                      onClick={async () => {
+                        const r = await api.settingsExport();
+                        if (r.ok) onToast({ type: 'success', text: `Экспортировано: задач ${r.counts.tasks}, сотрудников ${r.counts.employees}` });
+                        else if (!r.canceled) onToast({ type: 'error', text: String(r.error || 'Ошибка экспорта') });
+                      }}
+                    >
+                      Экспорт в JSON
+                    </button>
+                    <button
+                      className="btn"
+                      onClick={async () => {
+                        if (!window.confirm('Импорт добавит записи к существующим. Продолжить?')) return;
+                        const r = await api.settingsImport();
+                        if (r.ok) {
+                          onToast({
+                            type: 'success',
+                            text: `Импортировано: задач ${r.imported.tasks}, сотрудников ${r.imported.employees}`,
+                          });
+                          onReload();
+                        } else if (!r.canceled) onToast({ type: 'error', text: String(r.error || 'Ошибка импорта') });
+                      }}
+                    >
+                      Импорт из JSON
+                    </button>
+                  </div>
+                </section>
+              </div>
+            );
+          }
+          '@ | Set-Content -Path src/components/Settings.tsx -Encoding UTF8
+
+          @'
+          import React, { useEffect, useState } from 'react';
+          import { api } from '../api';
+
+          const STATUS_LABEL: Record<string, { text: string; cls: string }> = {
+            sent: { text: 'Отправлено', cls: 'green' },
+            error: { text: 'Ошибка', cls: 'red' },
+            skipped: { text: 'Пропущено', cls: 'gray' },
+          };
+
+          export default function EmailLog() {
+            const [rows, setRows] = useState<any[]>([]);
+            const [loading, setLoading] = useState(true);
+
+            const load = async () => {
+              setLoading(true);
+              try {
+                const r = await api.emailLogList();
+                setRows(r);
+              } finally {
+                setLoading(false);
+              }
+            };
+
+            useEffect(() => {
+              load();
+              const off = api.onRefresh(() => load());
+              return () => off?.();
+            }, []);
+
+            return (
+              <div className="emaillog-page">
+                <div className="page-header">
+                  <h2>Журнал писем</h2>
+                  <button className="btn" onClick={load}>
+                    Обновить
+                  </button>
+                </div>
+
+                {loading ? (
+                  <div className="empty big">Загрузка…</div>
+                ) : rows.length === 0 ? (
+                  <div className="empty big">Писем ещё не отправлялось.</div>
+                ) : (
+                  <table className="table">
+                    <thead>
+                      <tr>
+                        <th>Время</th>
+                        <th>Задача</th>
+                        <th>Получатель</th>
+                        <th>Тип напоминания</th>
+                        <th>Статус</th>
+                        <th>Ошибка</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((r) => {
+                        const st = STATUS_LABEL[r.status] || { text: r.status, cls: 'gray' };
+                        return (
+                          <tr key={r.id}>
+                            <td>{new Date(r.sent_at).toLocaleString('ru-RU')}</td>
+                            <td>{r.task_title || `#${r.task_id}`}</td>
+                            <td>{r.recipient || '—'}</td>
+                            <td>{r.reminder_type}</td>
+                            <td>
+                              <span className={`pill ${st.cls}`}>{st.text}</span>
+                            </td>
+                            <td className="error-cell">{r.error || '—'}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            );
+          }
+          '@ | Set-Content -Path src/components/EmailLog.tsx -Encoding UTF8
+
+          @'
+          import React from 'react';
+
+          export interface ToastMsg {
+            type: 'success' | 'error' | 'warning' | 'info' | string;
+            text: string;
+          }
+
+          export default function Toast({ msg, onClose }: { msg: ToastMsg; onClose: () => void }) {
+            return (
+              <div className={`toast toast-${msg.type}`} onClick={onClose}>
+                <span>{msg.text}</span>
+                <button className="toast-close">✕</button>
+              </div>
+            );
+          }
+          '@ | Set-Content -Path src/components/Toast.tsx -Encoding UTF8
+
+          @'
+          * { box-sizing: border-box; }
+          html, body, #root { height: 100%; margin: 0; }
+          body {
+            font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+            background: #16161e;
+            color: #e6e6ef;
+            font-size: 14px;
+            overflow: hidden;
+          }
+          .app { display: flex; flex-direction: column; height: 100vh; }
+          .topbar {
+            display: flex; align-items: center; gap: 16px;
+            height: 56px; padding: 0 16px;
+            background: #1e1e2a; border-bottom: 1px solid #2a2a3a;
+            flex-shrink: 0;
+          }
+          .brand { font-weight: 700; font-size: 16px; color: #8ab4f8; white-space: nowrap; }
+          .tabs { display: flex; gap: 4px; flex: 1; }
+          .tab {
+            background: transparent; color: #a0a0b0; border: none;
+            padding: 8px 14px; border-radius: 6px; cursor: pointer; font-size: 14px;
+          }
+          .tab:hover { background: #2a2a3a; color: #e6e6ef; }
+          .tab.active { background: #3a5a9a; color: #fff; }
+          .btn {
+            background: #2a2a3a; color: #e6e6ef; border: 1px solid #3a3a4a;
+            padding: 7px 12px; border-radius: 6px; cursor: pointer; font-size: 13px;
+            transition: background .15s;
+          }
+          .btn:hover { background: #3a3a4a; }
+          .btn.primary { background: #3a5a9a; border-color: #4a6aaa; }
+          .btn.primary:hover { background: #4a6aaa; }
+          .btn.danger { background: #6a2a2a; border-color: #8a3a3a; }
+          .btn.danger:hover { background: #8a3a3a; }
+          .btn.small { padding: 4px 8px; font-size: 12px; }
+          .btn:disabled { opacity: .5; cursor: not-allowed; }
+          .main { flex: 1; overflow: auto; padding: 16px; }
+          .board-page { display: flex; flex-direction: column; height: 100%; gap: 12px; }
+          .board-toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+          .board-toolbar .input { max-width: 260px; }
+          .spacer { flex: 1; }
+          .board { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; flex: 1; min-height: 0; }
+          .column {
+            background: #1e1e2a; border: 1px solid #2a2a3a; border-radius: 8px;
+            display: flex; flex-direction: column; min-height: 0;
+            transition: border-color .15s;
+          }
+          .column.over { border-color: #4a6aaa; background: #222236; }
+          .column-header {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 10px 12px; border-bottom: 1px solid #2a2a3a; font-weight: 600;
+          }
+          .column-header .count {
+            background: #2a2a3a; color: #8ab4f8; padding: 2px 8px; border-radius: 10px; font-size: 12px;
+          }
+          .column-body { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+          .add-btn {
+            background: transparent; color: #8ab4f8; border: 1px dashed #3a3a4a;
+            margin: 8px; padding: 8px; border-radius: 6px; cursor: pointer;
+          }
+          .add-btn:hover { background: #2a2a3a; }
+          .card {
+            background: #262636; border: 1px solid #33334a; border-radius: 6px;
+            padding: 10px; cursor: pointer; user-select: none;
+            transition: transform .1s, box-shadow .15s;
+          }
+          .card:hover { border-color: #4a6aaa; box-shadow: 0 2px 8px rgba(0,0,0,.4); }
+          .card.dragging { opacity: .8; cursor: grabbing; }
+          .card.overdue { border-left: 3px solid #e74c3c; }
+          .card-title { font-weight: 600; margin-bottom: 6px; word-break: break-word; }
+          .card-meta { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: #9090a8; margin-bottom: 6px; }
+          .card-badges { display: flex; gap: 4px; flex-wrap: wrap; }
+          .badge { font-size: 11px; padding: 2px 6px; border-radius: 4px; }
+          .priority-low { background: #2a3a2a; color: #8fc98f; }
+          .priority-normal { background: #2a3a5a; color: #8ab4f8; }
+          .priority-urgent { background: #5a2a2a; color: #ff8a8a; }
+          .overdue-badge { background: #6a2a2a; color: #ff8a8a; }
+          .reminder-badge { background: #3a3a2a; color: #ffd66a; }
+          .input {
+            background: #262636; color: #e6e6ef; border: 1px solid #3a3a4a;
+            padding: 7px 10px; border-radius: 6px; font-size: 13px; width: 100%;
+            font-family: inherit;
+          }
+          .input:focus { outline: none; border-color: #4a6aaa; }
+          .input.select { cursor: pointer; }
+          .checkbox { display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 13px; color: #c0c0d0; }
+          .modal-backdrop {
+            position: fixed; inset: 0; background: rgba(0,0,0,.6);
+            display: flex; align-items: center; justify-content: center; z-index: 100;
+            padding: 20px;
+          }
+          .modal {
+            background: #1e1e2a; border: 1px solid #33334a; border-radius: 10px;
+            width: 620px; max-width: 100%; max-height: 90vh; display: flex; flex-direction: column;
+            box-shadow: 0 20px 60px rgba(0,0,0,.6);
+          }
+          .modal.small { width: 420px; }
+          .modal-header {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 14px 18px; border-bottom: 1px solid #2a2a3a;
+          }
+          .modal-header h3 { margin: 0; font-size: 16px; }
+          .icon-btn { background: transparent; border: none; color: #9090a8; font-size: 18px; cursor: pointer; }
+          .icon-btn:hover { color: #e6e6ef; }
+          .modal-body { padding: 16px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+          .modal-footer { padding: 12px 18px; border-top: 1px solid #2a2a3a; display: flex; gap: 8px; align-items: center; }
+          .field { display: flex; flex-direction: column; gap: 4px; }
+          .field > span { font-size: 12px; color: #9090a8; }
+          .field.flex { flex: 1; }
+          .row { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+          .form-error { background: #4a1a1a; color: #ffb0b0; padding: 8px 12px; border-radius: 6px; font-size: 13px; }
+          .calendar-page { display: flex; flex-direction: column; gap: 12px; height: 100%; }
+          .calendar-toolbar { display: flex; gap: 8px; align-items: center; }
+          .calendar-title { font-size: 16px; font-weight: 600; text-transform: capitalize; min-width: 180px; text-align: center; }
+          .segmented { display: flex; border: 1px solid #3a3a4a; border-radius: 6px; overflow: hidden; }
+          .segmented button {
+            background: transparent; color: #a0a0b0; border: none; padding: 6px 14px; cursor: pointer; font-size: 13px;
+          }
+          .segmented button.active { background: #3a5a9a; color: #fff; }
+          .month-grid { display: grid; grid-template-columns: repeat(7, 1fr); grid-auto-rows: minmax(110px, 1fr); gap: 2px; flex: 1; min-height: 0; }
+          .day-header { text-align: center; font-size: 12px; color: #9090a8; padding: 6px 0; font-weight: 600; }
+          .day-cell {
+            background: #1e1e2a; border: 1px solid #2a2a3a; border-radius: 4px;
+            padding: 4px; overflow: hidden; display: flex; flex-direction: column; gap: 2px;
+          }
+          .day-cell.other { opacity: .4; }
+          .day-cell.today { border-color: #4a6aaa; background: #222236; }
+          .day-num { font-size: 12px; color: #9090a8; margin-bottom: 2px; }
+          .day-cell.today .day-num { color: #8ab4f8; font-weight: 700; }
+          .cal-task {
+            font-size: 11px; padding: 2px 4px; border-radius: 3px; cursor: pointer;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+          }
+          .cal-task:hover { opacity: .8; }
+          .cal-task.overdue { outline: 1px solid #e74c3c; }
+          .priority-bg-low { background: #2a3a2a; color: #8fc98f; }
+          .priority-bg-normal { background: #2a3a5a; color: #8ab4f8; }
+          .priority-bg-urgent { background: #5a2a2a; color: #ff8a8a; }
+          .more { font-size: 10px; color: #9090a8; }
+          .cal-task-time { font-size: 10px; color: #9090a8; }
+          .week-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; flex: 1; min-height: 0; }
+          .week-col { background: #1e1e2a; border: 1px solid #2a2a3a; border-radius: 6px; display: flex; flex-direction: column; }
+          .week-col.today { border-color: #4a6aaa; }
+          .week-col-header { padding: 8px; text-align: center; font-size: 12px; border-bottom: 1px solid #2a2a3a; color: #9090a8; font-weight: 600; }
+          .week-col-body { flex: 1; overflow-y: auto; padding: 6px; display: flex; flex-direction: column; gap: 4px; }
+          .employees-page, .emaillog-page, .settings-page { display: flex; flex-direction: column; gap: 16px; }
+          .page-header { display: flex; justify-content: space-between; align-items: center; }
+          .page-header h2 { margin: 0; font-size: 18px; }
+          .table { width: 100%; border-collapse: collapse; background: #1e1e2a; border-radius: 8px; overflow: hidden; }
+          .table th, .table td { padding: 10px 12px; text-align: left; border-bottom: 1px solid #2a2a3a; font-size: 13px; }
+          .table th { color: #9090a8; font-weight: 600; background: #222230; }
+          .table tr.inactive { opacity: .6; }
+          .table td.actions { white-space: nowrap; display: flex; gap: 6px; }
+          .error-cell { color: #ff8a8a; font-size: 12px; max-width: 240px; word-break: break-word; }
+          .pill { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; }
+          .pill.green { background: #2a4a2a; color: #8fc98f; }
+          .pill.gray { background: #2a2a3a; color: #9090a8; }
+          .pill.red { background: #4a2a2a; color: #ff8a8a; }
+          .panel { background: #1e1e2a; border: 1px solid #2a2a3a; border-radius: 8px; padding: 16px; }
+          .panel h3 { margin: 0 0 12px; font-size: 15px; color: #8ab4f8; }
+          .panel .row { margin-bottom: 8px; }
+          .hint { font-size: 12px; color: #9090a8; margin: 0 0 12px; }
+          .hint code { background: #2a2a3a; padding: 1px 4px; border-radius: 3px; }
+          .warn { background: #4a3a1a; color: #ffd66a; padding: 8px 12px; border-radius: 6px; margin-bottom: 10px; font-size: 13px; }
+          .kv { display: flex; gap: 8px; margin-bottom: 12px; align-items: center; }
+          .kv code { background: #262636; padding: 4px 8px; border-radius: 4px; font-size: 12px; word-break: break-all; }
+          .empty {
+            color: #606078; text-align: center; padding: 20px; font-size: 13px;
+            display: flex; align-items: center; justify-content: center; flex: 1;
+            border: 1px dashed #2a2a3a; border-radius: 6px;
+          }
+          .empty.big { padding: 60px 20px; font-size: 14px; }
+          .empty.small { padding: 12px; font-size: 11px; border: none; }
+          .toast {
+            position: fixed; bottom: 20px; right: 20px; z-index: 9999;
+            padding: 12px 16px; border-radius: 8px; display: flex; gap: 12px; align-items: center;
+            box-shadow: 0 8px 24px rgba(0,0,0,.5); max-width: 420px; cursor: pointer;
+            animation: slideIn .2s ease-out;
+            font-size: 13px;
+          }
+          @keyframes slideIn { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+          .toast-success { background: #2a4a2a; color: #b0f0b0; border: 1px solid #3a6a3a; }
+          .toast-error { background: #4a2a2a; color: #ffb0b0; border: 1px solid #6a3a3a; }
+          .toast-warning { background: #4a3a1a; color: #ffd66a; border: 1px solid #6a5a2a; }
+          .toast-info { background: #2a3a5a; color: #8ab4f8; border: 1px solid #3a4a7a; }
+          .toast-close { background: transparent; border: none; color: inherit; cursor: pointer; font-size: 14px; }
+          ::-webkit-scrollbar { width: 8px; height: 8px; }
+          ::-webkit-scrollbar-track { background: #1e1e2a; }
+          ::-webkit-scrollbar-thumb { background: #3a3a4a; border-radius: 4px; }
+          ::-webkit-scrollbar-thumb:hover { background: #4a4a5a; }
+          '@ | Set-Content -Path src/styles.css -Encoding UTF8
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build installer
+        run: npm run dist
+
       - uses: actions/upload-artifact@v4
         with:
           name: installer
